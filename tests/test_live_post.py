@@ -26,8 +26,10 @@ async def test_dv_post_and_dv_posts(client):
 
 async def test_dv_post_rental(client):
     ads = (await call(client, "dv_search", {"category": "apartment-rent", "limit": 10}))["ads"]
-    post = await call(client, "dv_post", {"token": ads[0]["token"]})
-    assert "deposit" in post and "rent" in post and post["specs"]
+    ad = next(a for a in ads if a.get("deposit") and "rent" in a)
+    post = await call(client, "dv_post", {"token": ad["token"]})
+    assert post["category"] == "apartment-rent" and post["specs"]
+    assert (post["deposit"], post["rent"]) == (ad["deposit"], ad["rent"])
 
 
 async def test_dv_compare(client):

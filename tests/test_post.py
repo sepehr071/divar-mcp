@@ -53,6 +53,40 @@ async def test_dv_post_rental_ad_has_deposit_rent_features_and_shared_housing_fl
     assert "ودیعه" not in out["specs"] and out["specs"]["اتاق"] == "۲"
 
 
+@pytest.mark.parametrize("legacy", [None, {"category": "cars"}])
+async def test_dv_post_prefers_the_top_level_category(client, api, legacy):
+    data = fixture("post_car.json")
+    data["category"] = "light"
+    if legacy is None:
+        data.pop("webengage")
+    else:
+        data["webengage"] = legacy
+    api[POST + "gaRPIP2m"] = data
+    out = (await client.call_tool("dv_post", {"token": "gaRPIP2m"})).structured_content
+    assert out["category"] == "light" and out["price"] == 998_000_000
+
+
+@pytest.mark.parametrize(
+    ("rent_data", "rent"),
+    [({"value": "35000000", "transformed_value": "50000000"}, 35_000_000), ({"transformed_value": "45000000"}, 0)],
+)
+async def test_dv_post_uses_the_listed_rent_slider_values(client, api, rent_data, rent):
+    data = without_rows(fixture("post_rent.json"), "ودیعه", "اجارهٔ ماهانه")
+    data.pop("webengage")
+    data["category"] = "apartment-rent"
+    rows = next(s for s in data["sections"] if s["section_name"] == "LIST_DATA")["widgets"]
+    rows.append(
+        {
+            "widget_type": "RENT_SLIDER",
+            "data": {"credit": {"value": "1500000000", "transformed_value": "1000000000"}, "rent": rent_data},
+        }
+    )
+    api[POST + "gaRPYuZk"] = data
+    out = (await client.call_tool("dv_post", {"token": "gaRPYuZk"})).structured_content
+    assert (out["deposit"], out["rent"]) == (1_500_000_000, rent)
+    assert out.get("full_deposit", False) is (rent == 0) and "negotiable" not in out
+
+
 async def test_dv_post_negotiable_and_suspect_prices(client, api):
     data = without_rows(fixture("post_car.json"), "قیمت پایه")
     data["webengage"]["price"] = 0
