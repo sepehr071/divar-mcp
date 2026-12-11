@@ -58,6 +58,7 @@ def _iso(m: re.Match[str] | None) -> str | None:
 def parse_post(token: str, data: dict[str, Any], *, full_text: bool = False, max_images: int = 6) -> dict[str, Any]:
     sec = _sections(data)
     web, seo, city = data.get("webengage") or {}, data.get("seo") or {}, data.get("city") or {}
+    category = data.get("category")
     title, where, dates = "", "", ""
     for w in sec.get("TITLE", []):
         d = w.get("data") or {}
@@ -86,6 +87,7 @@ def parse_post(token: str, data: dict[str, Any], *, full_text: bool = False, max
     ]
     specs: dict[str, str] = {}
     shown: dict[str, int | None] = {}  # exact prices of the spec rows; webengage rounds big numbers (float32)
+    rental_prices = web
     features, missing = [], []
     for w in sec.get("LIST_DATA", []):
         d = w.get("data") or {}
@@ -98,14 +100,17 @@ def parse_post(token: str, data: dict[str, Any], *, full_text: bool = False, max
                 shown[t] = to_int(v)
             elif t:
                 specs.setdefault(t, v)
+        elif w.get("widget_type") == "RENT_SLIDER":
+            # transformed_value previews a conversion. The listed amount is zero when value is absent.
+            rental_prices = {key: to_int((d.get(key) or {}).get("value")) for key in ("credit", "rent")}
         elif w.get("widget_type") == "GROUP_FEATURE_ROW":
             for it in d.get("items") or []:
                 (features if it.get("available") else missing).append(it.get("title", ""))
     loc = next(((w.get("data") or {}).get("location") or {} for w in sec.get("MAP", [])), {})
     pt = (loc.get("exact_data") or loc.get("fuzzy_data") or {}).get("point") or {}
     price = shown.get("قیمت کل") or shown.get("قیمت پایه") or shown.get("قیمت") or web.get("price") or 0
-    credit = shown.get("ودیعه") or web.get("credit") or 0
-    rent = shown.get("اجارهٔ ماهانه") or shown.get("اجاره ماهانه") or web.get("rent") or 0
+    credit = shown.get("ودیعه") or rental_prices.get("credit") or 0
+    rent = shown.get("اجارهٔ ماهانه") or shown.get("اجاره ماهانه") or rental_prices.get("rent") or 0
     rental = bool(credit or rent) or "اجارهٔ ماهانه" in specs or "ودیعه" in specs
     pf = price_flags(price)
     area = to_int(specs.get("متراژ"))
@@ -124,7 +129,7 @@ def parse_post(token: str, data: dict[str, Any], *, full_text: bool = False, max
         "full_deposit": rental and not rent and bool(credit),
         "negotiable": not rental and not price,
         "suspect_price": pf,
-        "category": web.get("category"),
+        "category": (category if isinstance(category, str) else None) or web.get("category"),
         "category_path": [
             b["name"]
             for b in reversed(seo.get("bread_crumb") or [])
